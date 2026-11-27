@@ -25,12 +25,17 @@
   .chip img { height:26px; }
   #hud { position:fixed; left:0; right:0; top:0; padding:calc(8px + env(safe-area-inset-top)) 10px 0; display:flex; justify-content:space-between; gap:8px; pointer-events:none; z-index:4; }
   #hud .bar { display:flex; gap:6px; flex-wrap:wrap; align-items:center; pointer-events:auto; }
+  #hud .bar > button { padding:3px 8px; min-width:40px; }
+  #hud .bar { flex-wrap:nowrap; }
+  #hud .bar:first-child { flex-wrap:wrap; }
   #toolBtn { display:inline-flex; align-items:center; gap:4px; padding:2px 10px; background:var(--paper); }
   #toolBtn img { height:30px; }
   #hearts { color:#d8322a; letter-spacing:-2px; }
   #banner { position:fixed; left:50%; top:calc(64px + env(safe-area-inset-top)); transform:translateX(-50%); max-width:min(90vw,640px); text-align:center;
     background:#fff; border:3px solid var(--ink); border-radius:16px; padding:6px 16px; font-size:20px; font-weight:800; z-index:4; pointer-events:none; transition:opacity .4s; opacity:0; }
   #banner.on { opacity:1; }
+  #cross { position:fixed; left:50%; top:50%; width:16px; height:16px; margin:-8px; border-radius:50%; border:3px solid #fff; box-shadow:0 0 0 2px #2b2b2b; z-index:2; pointer-events:none; display:none; }
+  body.fp #cross { display:block; }
   #flash { position:fixed; inset:0; background:#d8322a; opacity:0; pointer-events:none; z-index:2; transition:opacity .3s; }
   .float { position:fixed; z-index:3; pointer-events:none; font-weight:800; font-size:22px; color:#fff; white-space:nowrap;
     -webkit-text-stroke:5px var(--ink); paint-order:stroke fill; transform:translate(-50%,-50%); }
@@ -105,6 +110,7 @@
 <div id="rotate"><div class="ph">📱</div>Otoč tablet na šířku</div>
 <canvas id="game" tabindex="0" aria-label="Svět hry"></canvas>
 <div id="flash"></div>
+<div id="cross"></div>
 <div id="hud">
   <div class="bar">
     <span class="chip" id="hearts">❤️❤️❤️</span>
@@ -117,6 +123,7 @@
     <span class="chip" id="clock">☀️</span>
     <button id="zoomIn" title="Přiblížit">＋</button>
     <button id="zoomOut" title="Oddálit">－</button>
+    <button id="eyes" title="Dívat se očima / zpátky za záda">👁️</button>
     <button id="musicBtn" title="Hudba zapnout / vypnout">🎵</button>
     <button id="muteBtn" title="Zvuky zapnout / vypnout">🔊</button>
     <button id="home" title="Zpátky ke stánku">🏠</button>
@@ -269,11 +276,11 @@ const SAY = {   // [text, nahraný hlas]
 const ROCK_HP = 2;
 // stavební materiál: klíč = druh kostky
 const BUILD = [
-  { key:'k', name:'Kámen', cost:{ stones:4 } },
-  { key:'h', name:'Hlína', cost:{ dirt:4 } },
+  { key:'k', name:'Kámen', cost:{ stones:1 } },
+  { key:'h', name:'Hlína', cost:{ dirt:1 } },
   { key:'P', name:'Prkna', cost:{ wood:1 } },
-  { key:'D', name:'Dveře', cost:{ wood:2 } },
-  { key:'O', name:'Okno',  cost:{ stones:4 } },
+  { key:'D', name:'Dveře', cost:{ wood:6 } },
+  { key:'O', name:'Okno',  cost:{ stones:1 } },
 ];
 const MAT_NAMES = { stones:'kamínky', dirt:'hlína', wood:'dřevo' };
 
@@ -349,7 +356,7 @@ function makeWorld() {
 // ================= uložení =================
 function newState() {
   return { coins:0, ores:{}, owned:[0], tool:0, potion:false, hold:false, hero:{ ...START }, world:null,
-           stones:0, dirt:0, wood:0, hearts:3, time:.05, egg:false, felled:[] };
+           stones:0, dirt:0, wood:0, hearts:3, time:.05, egg:false, felled:[], doors:[] };
 }
 let state = newState();
 try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); if (s) state = Object.assign(state, s); } catch (e) {}
@@ -506,7 +513,7 @@ function needOf(v, cy) {
   const ore = BY_CH[v];
   if (ore) return ORES[ore].hp * hardness(cy * S) / 2;
   if (v === 'k') return ROCK_HP * hardness(cy * S) / 2;
-  return { h:.8, g:.8, W:3, L:.3, T:1, E:2, P:1, D:1, O:1 }[v] || 1;
+  return { h:.8, g:.8, W:3, L:.3, T:1, E:2, P:.6, D:1, O:.5 }[v] || 1;
 }
 function buildChunk(ix, iy, iz) {
   const id = (iy * CZ + iz) * CX + ix;
@@ -514,7 +521,7 @@ function buildChunk(ix, iy, iz) {
   const grp = new THREE.Group(), buf = {};
   const x0 = ix * CH, y0 = iy * CH, z0 = iz * CH;
   for (let y = y0; y < Math.min(NY, y0 + CH); y++) for (let z = z0; z < Math.min(NZ, z0 + CH); z++) for (let x = x0; x < Math.min(NX, x0 + CH); x++) {
-    const v = world[ci(x, y, z)]; if (v === '.') continue;
+    const v = world[ci(x, y, z)]; if (v === '.' || v === 'D') continue;
     let shade = 1;
     if (v === 'k' || v === 'h' || v === 'g') shade = .93 + .12 * hash(x, y, z);
     const d = dmg[ci(x, y, z)]; if (d) shade *= 1 - .45 * Math.min(1, d / needOf(v, y));
@@ -523,7 +530,7 @@ function buildChunk(ix, iy, iz) {
       const F = FACES[f], nx = x + F.n[0], ny = y + F.n[1], nz = z + F.n[2];
       if (ny < 0) continue;
       const nb = at(nx, ny, nz);
-      if (!(nb === '.' || (nb === 'O' && v !== 'O'))) continue;
+      if (!(nb === '.' || nb === 'D' || (nb === 'O' && v !== 'O'))) continue;
       if ((nx < 0 || nx >= NX || nz < 0 || nz >= NZ) && y < NG) continue;
       let key = v;
       if (v === 'g') key = f === 2 ? 'gtop' : f === 3 ? 'h' : (y === NG - 1 ? 'gside' : 'h');
@@ -781,7 +788,7 @@ canvas.addEventListener('pointermove', e => {
   const l = looks.get(e.pointerId); if (!l) return;
   const dx = e.clientX - l.x, dy = e.clientY - l.y; l.x = e.clientX; l.y = e.clientY; l.moved += Math.abs(dx) + Math.abs(dy);
   if (looks.size >= 2) {
-    const d = pinchDist(); if (pinchD > 0 && d > 0) cam.dist = Math.max(1.4, Math.min(9, cam.dist * pinchD / d)); pinchD = d;
+    const d = pinchDist(); if (pinchD > 0 && d > 0) setDist(cam.dist ? cam.dist * pinchD / d : (pinchD / d > 1.08 ? 1.6 : 0)); pinchD = d;
     return;
   }
   const sens = l.mouse ? .006 : .009;
@@ -794,8 +801,10 @@ const lookEnd = e => {
   stopDig();
 };
 ['pointerup', 'pointercancel'].forEach(t => canvas.addEventListener(t, lookEnd));
-canvas.addEventListener('wheel', e => { e.preventDefault(); cam.dist = Math.max(1.4, Math.min(9, cam.dist + e.deltaY * .004)); }, { passive:false });
-function zoom(dir) { cam.dist = Math.max(1.4, Math.min(9, cam.dist * (dir > 0 ? 1.25 : .8))); }
+canvas.addEventListener('wheel', e => { e.preventDefault(); setDist(cam.dist ? cam.dist + e.deltaY * .004 : (e.deltaY > 0 ? 1.6 : 0)); }, { passive:false });
+// úplně přiblížené = kouká panáčkovýma očima
+function setDist(d) { cam.dist = d < 1.25 ? 0 : Math.min(9, d); }
+function zoom(dir) { setDist(dir > 0 ? (cam.dist ? cam.dist * 1.25 : 1.6) : cam.dist * .8); }
 function holdButton(id, down, up) {
   const b = document.getElementById(id);
   b.addEventListener('pointerdown', e => { e.preventDefault(); sound.unlock(); b.classList.add('held'); try { b.setPointerCapture(e.pointerId); } catch (x) {} down(); });
@@ -809,14 +818,16 @@ holdButton('bBuild', toggleBuild);
 document.getElementById('actBtnDesk').addEventListener('click', action);
 document.getElementById('zoomIn').addEventListener('click', () => { zoom(-1); canvas.focus(); });
 document.getElementById('zoomOut').addEventListener('click', () => { zoom(1); canvas.focus(); });
+document.getElementById('eyes').addEventListener('click', () => { cam.dist = cam.dist ? 0 : 3.2; canvas.focus(); });
 
 function jump() { if (hero.ground) { hero.vy = JUMP; hero.ground = false; sound.jump(); } }
 function nearStall() { return Math.hypot(hero.x - (STALL.x + 2), hero.z - (STALL.z + .5)) < 2.4 && Math.abs(hero.y - GY) < 1.2; }
 function action() { if (nearStall()) openShop(); }
 
 // ================= míření =================
+let fpMode = false;
 function aimDir() {
-  const p = Math.max(-1.5, Math.min(1.2, cam.pitch + .2));
+  const p = fpMode ? cam.pitch : Math.max(-1.5, Math.min(1.2, cam.pitch + .2));
   return [Math.sin(cam.yaw) * Math.cos(p), Math.sin(p), Math.cos(cam.yaw) * Math.cos(p)];
 }
 // paprsek po kouscích – vrátí první plný kousek a bod, kde ho paprsek zasáhl
@@ -835,8 +846,8 @@ function raycast(o, d, maxD, solidFn = v => v !== '.') {
   }
   return null;
 }
-const eye = () => [hero.x, hero.y + .55, hero.z];
-function findTarget() { const t = raycast(eye(), aimDir(), 2.6); return t && t.y > 1 ? t : null; }
+const eye = () => fpMode ? [camera.position.x, camera.position.y, camera.position.z] : [hero.x, hero.y + .55, hero.z];
+function findTarget() { const t = raycast(eye(), aimDir(), fpMode ? 3 : 2.6); return t && t.y > 1 ? t : null; }
 function zombieInAim(maxT) {
   const o = eye(), d = aimDir(); let best = null, bt = maxT;
   for (const z of zombies) {
@@ -917,13 +928,15 @@ function breakCell(x, y, z, v, got) {
   if (v === 'k') { state.stones++; got.stones++; return; }
   if (v === 'h' || v === 'g') { state.dirt++; got.dirt++; return; }
   if (v === 'L') return;
-  if (v === 'T' || v === 'E' || v === 'P' || v === 'D' || v === 'O') {
+  if (v === 'P') { state.wood++; return; }
+  if (v === 'O') { state.stones++; return; }
+  if (v === 'D') { removeDoorAt(x, y, z); return; }
+  if (v === 'T' || v === 'E') {
     groupOf(x, y, z).forEach(([a, b, c]) => { if (at(a, b, c) === v) setCell(a, b, c, '.'); });
     if (v === 'T') {
       const money = (20 + Math.floor(Math.random() * 60)) * floorOf(y * S);
       state.coins += money; burst(px, py, pz, 14, '#ffd84d'); sound.chest(); floatText(px, py + .3, pz, `Truhla! +${money} Kč`);
-    } else if (v === 'E') foundEgg(px, py, pz);
-    else { const B = BUILD.find(b => b.key === v); for (const k in B.cost) state[k] += B.cost[k]; }   // stavební kostka se vrátí celá
+    } else foundEgg(px, py, pz);
     return;
   }
   const ore = BY_CH[v];
@@ -980,10 +993,10 @@ function updateTrees(dt) {
       t.g.rotation.set(Math.cos(t.fallDir) * a, t.g.rotation.y, -Math.sin(t.fallDir) * a, 'YXZ');
       if (t.fall > 1.3) {
         t.dead = true; t.fall = 0; t.g.rotation.set(0, t.i * 1.7, 0);
-        state.felled.push(t.i); state.wood += 6; saveT = .5;
+        state.felled.push(t.i); state.wood += 30; saveT = .5;
         const fx = t.x + Math.sin(t.fallDir) * 1.8, fz = t.z + Math.cos(t.fallDir) * 1.8;
         burst(fx, GY + .4, fz, 16, '#4fae3c'); burst(fx, GY + .3, fz, 8, '#8a5a33'); sound.land();
-        floatText(fx, GY + 1.2, fz, 'Strom padl! +6 🪵'); updateHud();
+        floatText(fx, GY + 1.2, fz, 'Strom padl! +30 🪵'); updateHud();
         if (!state.toldTree) { state.toldTree = true; hint('Dřevo použiješ na prkna a dveře – zmáčkni 🧱 a stav!'); }
       }
     }
@@ -1017,7 +1030,7 @@ function toggleBuild() {
   if (dialogOpen()) return;
   building = !building; document.body.classList.toggle('building', building);
   document.getElementById('bDig').textContent = building ? 'POSTAVIT' : 'KOPAT';
-  if (building) { renderMatBar(); hint('Stavění: vyber materiál a mačkej POSTAVIT. Kostka se přilepí tam, kam míříš.'); }
+  if (building) { renderMatBar(); hint('Stavění: vyber materiál. Kostička se přilepí tam, kam míříš – drž POSTAVIT a stavíš rychle.'); }
 }
 function canAfford(B) { return Object.keys(B.cost).every(k => state[k] >= B.cost[k]); }
 const swatch = { k:'t_kamen', h:'t_hlina' };
@@ -1032,36 +1045,71 @@ document.getElementById('matBar').addEventListener('pointerdown', e => {
   const b = e.target.closest('button[data-mat]'); if (!b) return; e.preventDefault();
   buildSel = +b.dataset.mat; renderMatBar();
 });
-function findSpot(down) {
-  let p, ground = false;
-  if (down) p = [hero.x, hero.y - .5, hero.z];
-  else { const t = findTarget(); if (!t) return null; ground = t.n[1] === 1; p = [(t.x + .5) * S + t.n[0] * .75, (t.y + .5) * S + t.n[1] * .75, (t.z + .5) * S + t.n[2] * .75]; }
-  let ux = Math.floor(p[0]), uy = Math.floor(p[1]), uz = Math.floor(p[2]);
-  // kdyby kostka padla na panáčka, posuň ji o kousek dopředu
-  if (ground && hero.x + HR > ux && hero.x - HR < ux + 1 && hero.z + HR > uz && hero.z - HR < uz + 1 && hero.y + HHT > uy && hero.y < uy + 1) {
-    const fx = Math.sin(cam.yaw), fz = Math.cos(cam.yaw);
-    if (Math.abs(fx) > Math.abs(fz)) ux += Math.sign(fx); else uz += Math.sign(fz);
-  }
-  if (ux < 0 || uz < 0 || uy < 1 || ux >= WX || uz >= WZ || uy >= WY) return null;
-  return { ux, uy, uz };
+// místo stavby: kostička vedle té, na kterou se míří (dveře = 2 kostičky široké, 3 vysoké)
+function findSpot() {
+  const t = findTarget(); if (!t) return null;
+  const B = BUILD[buildSel];
+  let bx = t.x + t.n[0], by = t.y + t.n[1], bz = t.z + t.n[2];
+  const cells = [];
+  let ax = null;
+  if (B.key === 'D') {
+    ax = Math.abs(Math.sin(cam.yaw)) > Math.abs(Math.cos(cam.yaw)) ? 'x' : 'z';   // dveře napříč tomu, kam kouká
+    if (ax === 'x') bz -= (bz % 2 === 0 ? 0 : 1); else bx -= (bx % 2 === 0 ? 0 : 1);
+    for (let h = 0; h < 3; h++) for (let w = 0; w < 2; w++) cells.push(ax === 'x' ? [bx, by + h, bz + w] : [bx + w, by + h, bz]);
+  } else cells.push([bx, by, bz]);
+  if (cells.some(([x, y, z]) => x < 0 || z < 0 || y < 2 || x >= NX || z >= NZ || y >= NY)) return null;
+  return { cells, ax };
 }
-function spotFree(s) {
-  for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) for (let c = 0; c < 2; c++) if (at(s.ux * 2 + a, s.uy * 2 + b, s.uz * 2 + c) !== '.') return false;
-  const over = (x, y, z, r, h) => x + r > s.ux && x - r < s.ux + 1 && z + r > s.uz && z - r < s.uz + 1 && y + h > s.uy && y < s.uy + 1;
+function spotFree(sp) {
+  if (sp.cells.some(([x, y, z]) => at(x, y, z) !== '.')) return false;
+  const over = (x, y, z, r, h) => sp.cells.some(([a, b, c]) => x + r > a * S && x - r < (a + 1) * S && z + r > c * S && z - r < (c + 1) * S && y + h > b * S && y < (b + 1) * S);
   if (over(hero.x, hero.y, hero.z, HR, HHT)) return false;
   return !zombies.some(z => over(z.x, z.y, z.z, .25, .9));
 }
 function placeBlock(down) {
-  if (down) { hint('Pod sebe stavět nejde – postav kostku vedle a vyskoč na ni.'); return; }
-  const B = BUILD[buildSel], s = findSpot(false);
-  if (!s || !spotFree(s)) { sound.tink(); return; }
+  if (down) { hint('Pod sebe stavět nejde – postav kostičku vedle a vyskoč na ni.'); return; }
+  const B = BUILD[buildSel], sp = findSpot();
+  if (!sp || !spotFree(sp)) { if (!digHeld || digT === digInterval()) sound.tink(); return; }
   if (!canAfford(B)) {
     const k = Object.keys(B.cost)[0];
     hint(`Na ${B.name.toLowerCase()} potřebuješ ${B.cost[k]}× ${MAT_NAMES[k]}. ${k === 'wood' ? 'Pokácej strom!' : 'Kopej!'}`); sound.tink(); return;
   }
   for (const k in B.cost) state[k] -= B.cost[k];
-  for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) for (let c = 0; c < 2; c++) setCell(s.ux * 2 + a, s.uy * 2 + b, s.uz * 2 + c, B.key);
+  sp.cells.forEach(([x, y, z]) => setCell(x, y, z, B.key));
+  if (B.key === 'D') { const [x, y, z] = sp.cells[0]; const d = { x, y, z, ax:sp.ax }; state.doors.push(d); makeDoor(d); }
   flushDirty(); sound.land(); hero.swing = 1; saveT = .6; updateHud(); renderMatBar();
+}
+// ---------- dveře: otevřou se, když přijde panáček (zombíkovi ne) ----------
+const doorMeshes = [];
+let doorMat;
+function makeDoor(d) {
+  if (!doorMat) doorMat = new THREE.MeshToonMaterial({ map:texFrom(tileCanvas(door)), gradientMap:gradMap });
+  const pivot = new THREE.Group(), w = 2 * S, h = 3 * S;
+  const panel = part(BOX(w, h, .08), doorMat, w / 2, h / 2, 0, .015);
+  pivot.add(panel);
+  // pant na kraji dveří
+  if (d.ax === 'x') { pivot.position.set((d.x + .5) * S, d.y * S, d.z * S); pivot.rotation.y = -Math.PI / 2; }
+  else { pivot.position.set(d.x * S, d.y * S, (d.z + .5) * S); }
+  pivot.userData = { d, open:0, base:pivot.rotation.y };
+  scene.add(pivot); doorMeshes.push(pivot);
+}
+function removeDoorAt(x, y, z) {
+  const i = state.doors.findIndex(d => [0, 1, 2].some(h => [0, 1].some(w => (d.ax === 'x' ? [d.x, d.y + h, d.z + w] : [d.x + w, d.y + h, d.z]).join() === [x, y, z].join())));
+  if (i < 0) { setCell(x, y, z, '.'); return; }
+  const d = state.doors[i]; state.doors.splice(i, 1);
+  for (let h = 0; h < 3; h++) for (let w = 0; w < 2; w++) { const c = d.ax === 'x' ? [d.x, d.y + h, d.z + w] : [d.x + w, d.y + h, d.z]; if (at(...c) === 'D') setCell(...c, '.'); }
+  const m = doorMeshes.find(m => m.userData.d === d); if (m) { scene.remove(m); doorMeshes.splice(doorMeshes.indexOf(m), 1); }
+  state.wood += 6;
+}
+function updateDoors(dt) {
+  for (const m of doorMeshes) {
+    const d = m.userData.d, cx = (d.x + (d.ax === 'x' ? .5 : 1)) * S, cz = (d.z + (d.ax === 'x' ? 1 : .5)) * S;
+    const near = Math.hypot(hero.x - cx, hero.z - cz) < 1.1 && Math.abs(hero.y - d.y * S) < 1.2;
+    const was = m.userData.open;
+    m.userData.open = Math.max(0, Math.min(1, was + (near ? dt * 4 : -dt * 3)));
+    if (was === 0 && m.userData.open > 0) sound.door();
+    m.rotation.y = m.userData.base - m.userData.open * Math.PI / 2 * .9;
+  }
 }
 
 // ================= ukazatel cíle =================
@@ -1354,6 +1402,7 @@ const sound = (() => {
     land()    { play('land', .5); },
     bag()     { play('bag', .8); },
     ouch()    { play('ouch', .9); },
+    door()    { play('chest', .35, 1.4); },
     squish()  { play('squish', .9, .8); },
     step(rock){ play(rock ? 'steprock' : 'step', .35); },
   };
@@ -1446,9 +1495,10 @@ function update(dt) {
     moveBody(hero, 'x', mx, HR, HHT, heroSolid, true); moveBody(hero, 'z', mz, HR, HHT, heroSolid, true);
     hero.walk = (Math.abs(fwd) + Math.abs(strafe) > .1 && hero.ground) ? hero.walk + dt * 10 : 0;
     if (hero.walk) { stepT -= dt; if (stepT <= 0) { stepT = .32; sound.step(atW(hero.x, hero.y - .1, hero.z) !== 'g'); } }
-    if (digHeld && canHold()) { digT -= dt; if (digT <= 0) { digT = digInterval(); digOnce(); } }
+    if (digHeld && (canHold() || building)) { digT -= dt; if (digT <= 0) { digT = digInterval(); digOnce(); } }
     updateZombies(dt, night);
     updateTrees(dt);
+    updateDoors(dt);
   }
   hero.vy = Math.max(-20, hero.vy - GRAV * dt);
   if (moveBody(hero, 'y', hero.vy * dt, HR, HHT, heroSolid, true)) { if (hero.vy < 0) { hero.ground = true; if (!wasGround && hero.vy < -9) sound.land(); } hero.vy = 0; }
@@ -1478,11 +1528,13 @@ function update(dt) {
   const p = cam.pitch, d = [Math.sin(cam.yaw) * Math.cos(p), Math.sin(p), Math.cos(cam.yaw) * Math.cos(p)];
   const tx = hero.x, tz = hero.z;
   const low = heroSolid(atW(tx, hero.y + 1.05, tz));
-  const ty = hero.y + (low ? .72 : .95);
-  const camBlock = (x, y, z) => { const v = atW(x, y, z); return (v !== '.' && v !== 'O') || trees.some(t => !t.dead && Math.hypot(x - t.x, y - GY - 2, z - t.z) < 1.3) || obstacles.some(o => x > o.x0 - .2 && x < o.x1 + .2 && z > o.z0 - .2 && z < o.z1 + .2 && y > o.y0 - .2 && y < o.y1 + .6); };
+  const ty = hero.y + (cam.dist === 0 ? .76 : low ? .72 : .95);
+  const camBlock = (x, y, z) => { const v = atW(x, y, z); return (v !== '.' && v !== 'O' && v !== 'D') || trees.some(t => !t.dead && Math.hypot(x - t.x, y - GY - 2, z - t.z) < 1.3) || obstacles.some(o => x > o.x0 - .2 && x < o.x1 + .2 && z > o.z0 - .2 && z < o.z1 + .2 && y > o.y0 - .2 && y < o.y1 + .6); };
   let dist = cam.dist;
   for (let s = .2; s <= cam.dist; s += .1) if (camBlock(tx - d[0] * s, ty - d[1] * s, tz - d[2] * s)) { dist = s - .3; break; }
   if (dist < 1.1) dist = 0;
+  // lidské zorné pole: očima široce (~95° do stran), za zády trochu užší
+  if (fpMode !== (dist === 0)) { fpMode = dist === 0; document.body.classList.toggle('fp', fpMode); resize(); }
   camera.position.set(tx - d[0] * dist, ty - d[1] * dist, tz - d[2] * dist);
   camera.lookAt(tx + d[0], ty + d[1], tz + d[2]);
   if (dist === 0) kid.visible = false;
@@ -1498,10 +1550,13 @@ function update(dt) {
   target = findTarget();
   if (building) {
     aimDot.visible = false;
-    ghostSpot = findSpot(false);
+    ghostSpot = findSpot();
     ghost.visible = !!ghostSpot;
     if (ghostSpot) {
-      ghost.position.set(ghostSpot.ux + .5, ghostSpot.uy + .5, ghostSpot.uz + .5);
+      const xs = ghostSpot.cells.map(c => c[0]), ys = ghostSpot.cells.map(c => c[1]), zs = ghostSpot.cells.map(c => c[2]);
+      const x0 = Math.min(...xs), x1 = Math.max(...xs) + 1, y0 = Math.min(...ys), y1 = Math.max(...ys) + 1, z0 = Math.min(...zs), z1 = Math.max(...zs) + 1;
+      ghost.scale.set((x1 - x0) * S, (y1 - y0) * S, (z1 - z0) * S);
+      ghost.position.set((x0 + x1) / 2 * S, (y0 + y1) / 2 * S, (z0 + z1) / 2 * S);
       ghost.children[0].material.color.set(spotFree(ghostSpot) && canAfford(BUILD[buildSel]) ? '#8fe07a' : '#e0402a');
     }
   } else {
@@ -1527,7 +1582,9 @@ function update(dt) {
 }
 function resize() {
   const w = innerWidth, h = innerHeight;
-  renderer.setSize(w, h, false); camera.aspect = w / h; camera.fov = w / h < 1 ? 75 : 62; camera.updateProjectionMatrix();
+  renderer.setSize(w, h, false); camera.aspect = w / h;
+  const hfov = (fpMode ? 95 : 80) * Math.PI / 180;
+  camera.fov = Math.min(85, 2 * Math.atan(Math.tan(hfov / 2) / camera.aspect) * 180 / Math.PI); camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize);
 function frame(now) {
@@ -1578,6 +1635,11 @@ loaded.then(() => {
   kid.scale.setScalar(.92);
   kid.userData.arms[1].add(toolMesh); toolMesh.position.set(0, -.3, .1); toolMesh.rotation.set(0, Math.PI, .6);
   scene.add(kid, aimDot, ghost, camera);
+  // staré dveře z kostek (bez záznamu) → prkna; uložené dveře postavit
+  const doorCells = new Set();
+  state.doors.forEach(d => { for (let h = 0; h < 3; h++) for (let w = 0; w < 2; w++) doorCells.add(ci(...(d.ax === 'x' ? [d.x, d.y + h, d.z + w] : [d.x + w, d.y + h, d.z]))); makeDoor(d); });
+  let fixed = false; world.forEach((v, i) => { if (v === 'D' && !doorCells.has(i)) { world[i] = 'P'; fixed = true; } });
+  if (fixed) buildAll();
   if (state.hero) { hero.x = state.hero.x; hero.y = state.hero.y; hero.z = state.hero.z; cam.yaw = state.hero.yaw ?? START.yaw; }
   if (hitsAt(hero.x, hero.y, hero.z)) goHome();
   wasNight = daylight(state.time) < .35;
