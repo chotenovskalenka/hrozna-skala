@@ -158,7 +158,7 @@
   <div class="card" style="text-align:center;padding:24px 20px;max-width:520px">
     <div style="font-size:80px;line-height:1">🥚</div>
     <h2 style="margin:8px 0;font-size:32px">Tajné vajíčko!</h2>
-    <p id="eggText" style="font-size:22px;margin:8px 0 18px"></p>
+    <p id="eggText" style="font-size:34px;font-weight:800;margin:10px 0 22px"></p>
     <button id="eggOk" style="font-size:22px;padding:6px 26px">Super!</button>
   </div>
 </div>
@@ -204,7 +204,8 @@ window.addEventListener('error', e => {
 <script>
 'use strict';
 // ================= TAJEMSTVÍ (maminka si může text změnit) =================
-const EGG_TEXT = 'Našel jsi tajné vajíčko schované uprostřed Hrozné skály! Máma tě má moc ráda. ❤️';
+const EGG_TEXT = 'Mám tě ráda! Máma';
+const EGG_SECONDS = 6;            // tak dlouho zůstane vzkaz, než jde zavřít
 const EGG_MONEY = 1000;
 
 // ================= obrázky =================
@@ -988,7 +989,10 @@ function foundEgg(x, y, z) {
   state.coins += EGG_MONEY; state.egg = true;
   for (const c of ['#ffd84d', '#d8322a', '#5fd3f3', '#8e5bd6', '#59c35a']) burst(x, y, z, 12, c);
   sound.chest(); stopDig(); resetInput();
-  document.getElementById('eggText').textContent = EGG_TEXT + ` (+${EGG_MONEY} Kč)`;
+  document.getElementById('eggText').textContent = EGG_TEXT;
+  floatText(x, y + .5, z, `+${EGG_MONEY} Kč`); updateHud();
+  const ok = document.getElementById('eggOk'); ok.disabled = true; ok.style.visibility = 'hidden';
+  setTimeout(() => { ok.disabled = false; ok.style.visibility = 'visible'; }, EGG_SECONDS * 1000);
   document.getElementById('eggWin').classList.add('open');
   save();
 }
