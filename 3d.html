@@ -53,7 +53,7 @@
   #bAct { grid-area:act; width:100px; height:100px; font-size:20px; line-height:1; visibility:hidden; background:#8fe07a !important; }
   #bAct.on { visibility:visible; animation:pulse 1s infinite; }
   #bDown { grid-area:down; width:84px; height:84px; font-size:30px; }
-  #bBuild { grid-area:build; width:84px; height:84px; font-size:34px; align-self:end; }
+  #bBuild { grid-area:build; width:96px; height:96px; font-size:30px; line-height:1; align-self:end; padding:0; }
   body.building #bBuild { background:#8fe07a; box-shadow:0 0 0 4px #fff; }
   @keyframes pulse { 50% { transform:scale(1.08); } }
   body.touch #joy { display:block; }
@@ -137,7 +137,7 @@
 <div id="keysHelp">W A S D / šipky chůze · myš táhni = rozhlížení · kolečko / + − přiblížení · klik nebo F = kopat · X = kopat dolů · B = stavění · mezerník skok · E stánek</div>
 <div id="joy"><div id="joyBase" style="display:none"></div><div id="joyKnob" style="display:none"></div></div>
 <div id="pad">
-  <button id="bBuild" title="Stavění">🧱</button>
+  <button id="bBuild" title="Stavění">🧱<br><span style="font-size:13px">STAVĚT</span></button>
   <button id="bAct">▲<br><span style="font-size:15px">Obchod</span></button>
   <button id="bDown" title="Kopat dolů">⬇</button>
   <button id="bJump">SKOK</button>
@@ -200,6 +200,8 @@
     <div class="sellrow"><button id="sellStones">Prodat kamení</button><span id="stoneInfo"></span></div>
     <h3>Nástroje</h3>
     <div class="items" id="toolList"></div>
+    <h3>Na stavbu domu</h3>
+    <div class="items" id="buildList"></div>
     <h3>Vylepšení</h3>
     <div class="items" id="upList"></div>
   </div>
@@ -282,6 +284,11 @@ const BUILD = [
   { key:'D', name:'Dveře', cost:{ wood:6 } },
   { key:'O', name:'Okno',  cost:{ stones:1 } },
 ];
+const SHOP_BUILD = [
+  { key:'doorItems', name:'Dveře', icon:'🚪', price:20, add:1,  desc:'Hotové dveře do domu. Postavíš je tlačítkem 🧱 STAVĚT → Dveře.' },
+  { key:'wood',      name:'Prkna – 30 kusů', icon:'🪵', price:15, add:30, desc:'Dřevo na stavbu, když se ti nechce kácet.' },
+  { key:'stones',    name:'Kamení – 40 kusů', icon:'🪨', price:15, add:40, desc:'Kamínky na zdi a okna.' },
+];
 const MAT_NAMES = { stones:'kamínky', dirt:'hlína', wood:'dřevo' };
 
 // ================= svět z malých kousků =================
@@ -356,7 +363,7 @@ function makeWorld() {
 // ================= uložení =================
 function newState() {
   return { coins:0, ores:{}, owned:[0], tool:0, potion:false, hold:false, hero:{ ...START }, world:null,
-           stones:0, dirt:0, wood:0, hearts:3, time:.05, egg:false, felled:[], doors:[] };
+           stones:0, dirt:0, wood:0, hearts:3, time:.05, egg:false, felled:[], doors:[], doorItems:0 };
 }
 let state = newState();
 try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); if (s) state = Object.assign(state, s); } catch (e) {}
@@ -1030,13 +1037,13 @@ function toggleBuild() {
   if (dialogOpen()) return;
   building = !building; document.body.classList.toggle('building', building);
   document.getElementById('bDig').textContent = building ? 'POSTAVIT' : 'KOPAT';
-  if (building) { renderMatBar(); hint('Stavění: vyber materiál. Kostička se přilepí tam, kam míříš – drž POSTAVIT a stavíš rychle.'); }
+  if (building) { renderMatBar(); hint('Stavění: vyber materiál (i Dveře). Kostička se přilepí tam, kam míříš – drž POSTAVIT a stavíš rychle.'); }
 }
-function canAfford(B) { return Object.keys(B.cost).every(k => state[k] >= B.cost[k]); }
+function canAfford(B) { return (B.key === 'D' && state.doorItems > 0) || Object.keys(B.cost).every(k => state[k] >= B.cost[k]); }
 const swatch = { k:'t_kamen', h:'t_hlina' };
 function renderMatBar() {
   document.getElementById('matBar').innerHTML = BUILD.map((B, i) => {
-    const k = Object.keys(B.cost)[0], have = state[k], n = Math.floor(have / B.cost[k]);
+    const k = Object.keys(B.cost)[0], have = state[k], n = Math.floor(have / B.cost[k]) + (B.key === 'D' ? state.doorItems : 0);
     const bg = swatch[B.key] && IMG[swatch[B.key]] ? `background-image:url(${IMG[swatch[B.key]].src})` : `background:${{ P:'#d29a5c', D:'#a8693a', O:'#bfe6fb' }[B.key]}`;
     return `<button data-mat="${i}" class="${i === buildSel ? 'sel' : ''}"><span class="sw" style="${bg}"></span>${B.name}<small>${n}×</small></button>`;
   }).join('');
@@ -1072,9 +1079,11 @@ function placeBlock(down) {
   if (!sp || !spotFree(sp)) { if (!digHeld || digT === digInterval()) sound.tink(); return; }
   if (!canAfford(B)) {
     const k = Object.keys(B.cost)[0];
-    hint(`Na ${B.name.toLowerCase()} potřebuješ ${B.cost[k]}× ${MAT_NAMES[k]}. ${k === 'wood' ? 'Pokácej strom!' : 'Kopej!'}`); sound.tink(); return;
+    hint(B.key === 'D' ? 'Na dveře potřebuješ 6 dřev – nebo si kup hotové dveře u Pana prodavače!'
+      : `Na ${B.name.toLowerCase()} potřebuješ ${B.cost[k]}× ${MAT_NAMES[k]}. ${k === 'wood' ? 'Pokácej strom nebo kup prkna!' : 'Kopej!'}`); sound.tink(); return;
   }
-  for (const k in B.cost) state[k] -= B.cost[k];
+  if (B.key === 'D' && state.doorItems > 0) state.doorItems--;
+  else for (const k in B.cost) state[k] -= B.cost[k];
   sp.cells.forEach(([x, y, z]) => setCell(x, y, z, B.key));
   if (B.key === 'D') { const [x, y, z] = sp.cells[0]; const d = { x, y, z, ax:sp.ax }; state.doors.push(d); makeDoor(d); }
   flushDirty(); sound.land(); hero.swing = 1; saveT = .6; updateHud(); renderMatBar();
@@ -1099,7 +1108,7 @@ function removeDoorAt(x, y, z) {
   const d = state.doors[i]; state.doors.splice(i, 1);
   for (let h = 0; h < 3; h++) for (let w = 0; w < 2; w++) { const c = d.ax === 'x' ? [d.x, d.y + h, d.z + w] : [d.x + w, d.y + h, d.z]; if (at(...c) === 'D') setCell(...c, '.'); }
   const m = doorMeshes.find(m => m.userData.d === d); if (m) { scene.remove(m); doorMeshes.splice(doorMeshes.indexOf(m), 1); }
-  state.wood += 6;
+  state.doorItems++;   // rozbité dveře se vrátí celé
 }
 function updateDoors(dt) {
   for (const m of doorMeshes) {
@@ -1277,6 +1286,8 @@ function renderShop() {
       : state.tool === i ? '<span>✋ V ruce</span>' : `<button data-use="${i}">Vzít do ruky</button>`;
     return `<div class="item ${have ? 'have' : ''}"><span class="ic">${pic(t)}</span><div><b>${i + 1}. ${t.name}</b><small>${t.desc}</small></div>${btn}</div>`;
   }).join('');
+  document.getElementById('buildList').innerHTML = SHOP_BUILD.map((b, i) =>
+    `<div class="item"><span class="ic">${b.icon}</span><div><b>${b.name}</b><small>${b.desc}${b.key === 'doorItems' && state.doorItems ? ` Máš ${state.doorItems}×.` : ''}</small></div><button data-bld="${i}" ${state.coins < b.price ? 'disabled' : ''}>Koupit ${b.price} Kč</button></div>`).join('');
   document.getElementById('upList').innerHTML = UPGRADES.map(u => {
     const btn = state[u.key] ? '<span>✓ Máš</span>' : `<button data-up="${u.key}" ${state.coins < u.price ? 'disabled' : ''}>Koupit ${u.price} Kč</button>`;
     return `<div class="item ${state[u.key] ? 'have' : ''}"><span class="ic">${pic(u)}</span><div><b>${u.name}</b><small>${u.desc}</small></div>${btn}</div>`;
@@ -1289,6 +1300,11 @@ shop.addEventListener('click', ev => {
     if (state.coins < t.price) { say('poor'); return; }
     state.coins -= t.price; state.owned.push(i); state.tool = i; say('buy'); sound.bag();
   } else if (b.dataset.use) { state.tool = +b.dataset.use; }
+  else if (b.dataset.bld) {
+    const B = SHOP_BUILD[+b.dataset.bld];
+    if (state.coins < B.price) { say('poor'); return; }
+    state.coins -= B.price; state[B.key] += B.add; say('buy'); sound.bag();
+  }
   else if (b.dataset.up) {
     const u = UPGRADES.find(x => x.key === b.dataset.up);
     if (state.coins < u.price) { say('poor'); return; }
