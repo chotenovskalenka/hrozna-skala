@@ -71,6 +71,12 @@
   #matBar button.sel { background:#8fe07a; }
   #matBar button .sw { width:30px; height:30px; border:2px solid var(--ink); border-radius:6px; background-size:cover; }
 
+  /* na výšku: výzva k otočení tabletu */
+  #rotate { position:fixed; inset:0; z-index:20; display:none; flex-direction:column; align-items:center; justify-content:center; gap:14px;
+    background:#9fd3f0; text-align:center; font-size:28px; font-weight:800; padding:24px; }
+  #rotate .ph { font-size:90px; animation:turn 1.6s ease-in-out infinite; }
+  @keyframes turn { 0%,20% { transform:rotate(0); } 60%,100% { transform:rotate(-90deg); } }
+  @media (orientation:portrait) { body.touch #rotate { display:flex; } }
   /* okna */
   #shop, #intro, #toolsPick, #eggWin { position:fixed; inset:0; background:rgba(0,0,0,.55); display:none; align-items:center; justify-content:center; padding:16px; z-index:10; }
   #shop.open, #intro.open, #toolsPick.open, #eggWin.open { display:flex; }
@@ -96,6 +102,7 @@
 </style>
 </head>
 <body>
+<div id="rotate"><div class="ph">📱</div>Otoč tablet na šířku</div>
 <canvas id="game" tabindex="0" aria-label="Svět hry"></canvas>
 <div id="flash"></div>
 <div id="hud">
@@ -724,7 +731,8 @@ function moveBody(b, axis, d, r, h, solidFn, obst) {
 
 // ================= ovládání =================
 const keys = {};
-const dialogOpen = () => ['shop', 'intro', 'toolsPick', 'eggWin'].some(id => document.getElementById(id).classList.contains('open'));
+const portrait = matchMedia('(orientation:portrait)');
+const dialogOpen = () => (portrait.matches && document.body.classList.contains('touch')) || ['shop', 'intro', 'toolsPick', 'eggWin'].some(id => document.getElementById(id).classList.contains('open'));
 document.addEventListener('keydown', e => {
   if (dialogOpen()) { if (e.key === 'Escape') { closeShop(); closeTools(); } return; }
   const k = e.key.toLowerCase(); keys[k] = true; sound.unlock();
@@ -1546,7 +1554,17 @@ if (navigator.maxTouchPoints > 0 || matchMedia('(pointer:coarse)').matches) mark
 addEventListener('touchstart', markTouch, { once:true, passive:true });
 document.addEventListener('contextmenu', e => e.preventDefault());
 document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+// zamknout na šířku (Android: jde jen přes celou obrazovku nebo v nainstalované aplikaci)
+function lockLandscape() {
+  if (!document.body.classList.contains('touch')) return;
+  const lock = () => { try { screen.orientation.lock('landscape').catch(() => {}); } catch (e) {} };
+  const standalone = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches;
+  if (standalone || document.fullscreenElement) return lock();
+  const el = document.documentElement, req = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (req) { try { const p = req.call(el); p && p.then ? p.then(lock, lock) : lock(); } catch (e) { lock(); } } else lock();
+}
 document.getElementById('play').addEventListener('click', () => {
+  lockLandscape();
   sound.unlock(); document.getElementById('intro').classList.remove('open'); canvas.focus(); music.start();
 });
 loaded.then(() => {
